@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex,nofollow">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self' https://api.github.com https://*.lhr.life https://*.trycloudflare.com; base-uri 'none'; form-action 'none'">
+<title>阿瓦隆大陆 · 好友圆桌</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;display:grid;place-items:center;min-height:100vh;min-height:100dvh;background:radial-gradient(ellipse at 50% 8%,#254561,#0b1b2e 60%,#06101c);color:#fff4dc;text-align:center;font:16px/1.7 system-ui,"Microsoft YaHei",sans-serif}
+main{width:min(100%,420px);padding:36px 26px}
+svg{width:85px;height:100px;color:#f1cb8a}
+header{letter-spacing:.32em;color:#f1cb8a;font:600 13px Georgia,serif;letter-spacing:.32em;margin:13px auto 6px}
+h1{font:700 38px/1.5 "Songti SC","SimSun",serif;letter-spacing:.09em;margin:0 0 32px}
+h2{font-size:19px;font-weight:600;line-height:1.45;margin:0}
+p{color:#b0c5d8;font-size:15px;margin:12px auto}
+section{border:1px solid #516479;border-radius:20px;padding:27px 21px 16px;background:#102438bc}
+button{border:0;font:600 16px/1.4 system-ui;padding:14px 36px;margin:5px 0 10px;width:100%;background:linear-gradient(110deg,#f6dfae,#e1ad62);color:#172338;border-radius:12px;cursor:pointer}
+small{display:block;color:#8ba3b9;font-size:12px;margin-top:22px}
+</style>
+</head>
+<body>
+<main>
+<svg viewBox="0 0 80 98" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
+<path d="M40 3 75 16v29q0 29-35 48Q5 74 5 45V16Z"/><path d="M40 10 68 21v24q0 23-28 40Q12 68 12 45V21Z" stroke-width="1"/>
+<path d="m40 22 21 42-16-11-5-16-5 16-16 11Z" fill="currentColor" stroke="none"/><path d="m40 56 4 6-4 6-4-6Z" fill="currentColor" stroke="none"/>
+</svg>
+<header>AVALON LAND</header><h1>阿瓦隆大陆</h1>
+<section aria-live="polite"><h2 id="title">正在连接好友桌</h2>
+<p id="hint">正在确认房主电脑是否在线，请稍候。</p>
+<button id="retry" hidden>重新连接</button>
+<noscript>请在启用 JavaScript 的浏览器打开邀请。</noscript>
+</section>
+<small>好友私人局　·　仅限受邀玩家</small>
+</main>
+<script>
+'use strict'
+const title=document.querySelector('#title'),hint=document.querySelector('#hint'),retry=document.querySelector('#retry')
+const token=new URLSearchParams(location.hash.slice(1)).get('k')
+const decode=s=>Uint8Array.from(atob(s.replaceAll('-','+').replaceAll('_','/')),c=>c.charCodeAt(0))
+const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms))
+async function read(url,ms){
+  const ctl=new AbortController()
+  const timer=setTimeout(()=>ctl.abort(),ms)
+  try {
+    const res=await fetch(url,{cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',redirect:'error',signal:ctl.signal})
+    if(!res.ok)throw Error()
+    return await res.json()
+  }finally{clearTimeout(timer)}
+}
+async function findTable(){
+  const key=await crypto.subtle.importKey('raw',decode(token),'AES-GCM',false,['decrypt'])
+  const cache=new Map()
+  let matched=false,done=false
+  async function check(api){
+    if(api)await sleep(1500)
+    if(done)throw Error()
+    const stamp=Math.floor(Date.now()/15000)
+    const data=api
+      ? JSON.parse(atob((await read('https://api.github.com/repos/TanRongbin/avalon-friends-entry/contents/route.json?ref=gh-pages&v='+stamp,14000)).content))
+      : await read('./route.json?v='+stamp,14000)
+    if(data.v!==1 || data.box.length>1200)throw Error()
+    const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:decode(data.iv)},key,decode(data.box))
+    const {origin,room,instance}=JSON.parse(new TextDecoder().decode(plain))
+    if(!/^https:\/\/(?:[a-z0-9-]+\.){1,3}(?:lhr\.life|trycloudflare\.com)$/.test(origin) ||
+       !/^\d{6}\.[\w-]{32}$/.test(room) || !/^[\w-]{32}$/.test(instance))throw Error()
+    matched=true
+    if(!cache.has(origin))cache.set(origin,read(origin+'/health',19500))
+    const live=await cache.get(origin)
+    if(live.app!=='avalon-friends'||live.instance!==instance||!live.ok)throw Error()
+    return origin+'/#r='+room+'&k='+token
+  }
+  try{
+    const target=await Promise.any([check(false),check(true)])
+    done=true
+    title.textContent='好友桌已连接'
+    hint.textContent='正在进入圆桌…'
+    location.replace(target)
+  }catch{
+    title.textContent=matched?'好友桌暂时离线':'暂时无法获取邀请'
+    hint.textContent=matched?'请确认房主的电脑已登录并联网。刚开机时请稍等一分钟再试。':'请检查网络并确认使用了完整邀请。若房主刚开机，请稍后重新连接。'
+    retry.hidden=false
+  }
+}
+retry.addEventListener('click',()=>location.reload())
+if(!/^[\w-]{43}$/.test(token||'')||window.top!==window.self){
+  title.textContent='请使用完整邀请链接'
+  hint.textContent='向房主索取好友邀请，在手机浏览器打开，保留网址中 # 后面的全部内容。'
+}else if(!window.crypto?.subtle || !Promise.any){
+  title.textContent='请用新版浏览器打开'
+  hint.textContent='请将完整邀请复制到近期版本的 Safari 或 Chrome 中。'
+}else findTable().catch(()=>{title.textContent='无法打开此邀请';hint.textContent='请让房主重新分享完整链接。'})
+</script>
+</body>
+</html>
